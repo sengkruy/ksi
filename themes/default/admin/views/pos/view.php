@@ -230,7 +230,12 @@
                                 echo '<tr><td>' . lang('igst') . '</td><td class="text-right">' . ($Settings->format_gst ? $this->sma->formatMoney($igst) : $igst) . '</td></tr>';
                             }
                         }
-						$ex_rate = 4120;
+                        $primary_currency_code = $Settings->default_currency ?: 'VUSD';
+                        $khr_currency = $this->site->getCurrencyByCode('KHR');
+                        $ex_rate = $khr_currency ? (float) $khr_currency->rate : 0;
+                        $khr_round_to = 100;
+                        $usd_grand_total = $return_sale ? (($inv->grand_total + ($inv->rounding ?? 0)) + $return_sale->grand_total) : ($inv->grand_total + ($inv->rounding ?? 0));
+                        $khr_grand_total = $ex_rate > 0 ? ceil(($usd_grand_total * $ex_rate) / $khr_round_to) * $khr_round_to : 0;
                         if ($pos_settings->rounding || $inv->rounding != 0) {
                             ?>
                             <tr>
@@ -242,9 +247,8 @@
                                 <th class="text-right" style="font-size: 30px;"><?=$this->sma->formatMoney($return_sale ? (($inv->grand_total + $inv->rounding) + $return_sale->grand_total) : ($inv->grand_total + $inv->rounding)); ?></th>
                             </tr>
                             <tr>
-                                <th>Khmer Riel (1$=<?=$ex_rate;?>)</th>
-                                <th class="text-right" style="font-size: 18px;"><?=
-substr($this->sma->formatMoney($return_sale ? ((ceil(($inv->grand_total + $return_sale->grand_total)*$ex_rate)-ceil(($inv->grand_total + $return_sale->grand_total)*$ex_rate)%1000)+(ceil((ceil(($inv->grand_total + $return_sale->grand_total)*$ex_rate)%1000)/100))*100) : ((ceil($inv->grand_total*$ex_rate)-ceil($inv->grand_total*$ex_rate)%1000)+(ceil((ceil($inv->grand_total*$ex_rate)%1000)/100))*100)),0,-3); ?></th>
+                                <th>KHR (1 <?=$primary_currency_code;?> = <?=$this->sma->formatNumber($ex_rate, 0);?>)</th>
+                                <th class="text-right" style="font-size: 18px;"><?=$this->sma->formatNumber($khr_grand_total, 0);?> ៛</th>
                             </tr>
                             <?php
                         } else {
@@ -254,9 +258,12 @@ substr($this->sma->formatMoney($return_sale ? ((ceil(($inv->grand_total + $retur
                                 <th class="text-right" style="font-size: 30px;"><?=$this->sma->formatMoney($return_sale ? ($inv->grand_total + $return_sale->grand_total) : $inv->grand_total); ?></th>
                             </tr>
                             <tr>
-                                <th>Khmer Riel (1$=<?=$ex_rate;?>)</th>
-                                <th class="text-right" style="font-size: 18px;"><?=
-substr($this->sma->formatMoney($return_sale ? ((ceil(($inv->grand_total + $return_sale->grand_total)*$ex_rate)-ceil(($inv->grand_total + $return_sale->grand_total)*$ex_rate)%1000)+(ceil((ceil(($inv->grand_total + $return_sale->grand_total)*$ex_rate)%1000)/100))*100) : ((ceil($inv->grand_total*$ex_rate)-ceil($inv->grand_total*$ex_rate)%1000)+(ceil((ceil($inv->grand_total*$ex_rate)%1000)/100))*100)),0,-3); ?></th>
+                                <?php
+                                    $usd_grand_total = $return_sale ? ($inv->grand_total + $return_sale->grand_total) : $inv->grand_total;
+                                    $khr_grand_total = $ex_rate > 0 ? ceil(($usd_grand_total * $ex_rate) / $khr_round_to) * $khr_round_to : 0;
+                                ?>
+                                <th>KHR (1 <?=$primary_currency_code;?> = <?=$this->sma->formatNumber($ex_rate, 0);?>)</th>
+                                <th class="text-right" style="font-size: 18px;"><?=$this->sma->formatNumber($khr_grand_total, 0);?> ៛</th>
                             </tr>
                             <?php
                         }

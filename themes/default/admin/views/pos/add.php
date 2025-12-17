@@ -409,6 +409,8 @@
                                     <?php for ($i = 1; $i <= 5; $i++) {
                                         ?>
                                         <input type="hidden" name="amount[]" id="amount_val_<?=$i?>" value=""/>
+                                        <input type="hidden" name="pay_currency[]" id="pay_currency_val_<?=$i?>" value="<?= $Settings->default_currency ?: 'VUSD'; ?>"/>
+                                        <input type="hidden" name="pay_amount[]" id="pay_amount_val_<?=$i?>" value=""/>
                                         <input type="hidden" name="balance_amount[]" id="balance_amount_<?=$i?>" value=""/>
                                         <input type="hidden" name="paid_by[]" id="paid_by_val_<?=$i?>" value="cash"/>
                                         <input type="hidden" name="cc_no[]" id="cc_no_val_<?=$i?>" value=""/>
@@ -588,7 +590,16 @@
                                                        class="pa form-control kb-pad1 amount"/>
                                             </div>
                                         </div>
-                                        <div class="col-sm-5 col-sm-offset-1">
+                                        <div class="col-sm-2">
+                                            <div class="form-group">
+                                                <?=lang('currency', 'pay_currency_1');?>
+                                                <select id="pay_currency_1" class="form-control pay_currency">
+                                                    <option value="<?= $Settings->default_currency ?: 'VUSD'; ?>"><?= $Settings->default_currency ?: 'VUSD'; ?></option>
+                                                    <option value="KHR">KHR (៛)</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-5">
                                             <div class="form-group">
                                                 <?=lang('paying_by', 'paid_by_1');?>
                                                 <select name="paid_by[]" id="paid_by_1" class="form-control paid_by">
@@ -700,10 +711,21 @@
                                     <td width="25%" class="text-right"><span id="twt">0.00</span></td>
                                 </tr>
                                 <tr>
+                                    <td colspan="2">&nbsp;</td>
+                                    <td><?=lang('total_payable');?> (KHR)</td>
+                                    <td class="text-right"><span id="twt_khr">0</span></td>
+                                </tr>
+                                <tr>
                                     <td><?=lang('total_paying');?></td>
                                     <td class="text-right"><span id="total_paying">0.00</span></td>
                                     <td><?=lang('balance');?></td>
                                     <td class="text-right"><span id="balance">0.00</span></td>
+                                </tr>
+                                <tr>
+                                    <td><?=lang('total_paying');?> (KHR)</td>
+                                    <td class="text-right"><span id="total_paying_khr">0</span></td>
+                                    <td><?=lang('balance');?> (KHR)</td>
+                                    <td class="text-right"><span id="balance_khr">0</span></td>
                                 </tr>
                                 </tbody>
                             </table>
@@ -1208,6 +1230,18 @@
 <?php unset($Settings->setting_id, $Settings->smtp_user, $Settings->smtp_pass, $Settings->smtp_port, $Settings->update, $Settings->reg_ver, $Settings->allow_reg, $Settings->default_email, $Settings->mmode, $Settings->timezone, $Settings->restrict_calendar, $Settings->restrict_user, $Settings->auto_reg, $Settings->reg_notification, $Settings->protocol, $Settings->mailpath, $Settings->smtp_crypto, $Settings->corn, $Settings->customer_group, $Settings->envato_username, $Settings->purchase_code);?>
 <script type="text/javascript">
 var site = <?=json_encode(['url' => base_url(), 'base_url' => admin_url('/'), 'assets' => $assets, 'settings' => $Settings, 'dateFormats' => $dateFormats])?>, pos_settings = <?=json_encode($pos_settings);?>;
+<?php
+    $primary_currency_code = $Settings->default_currency ?: 'VUSD';
+    $khr_currency = $this->site->getCurrencyByCode('KHR');
+    $khr_rate = $khr_currency ? (float) $khr_currency->rate : 0;
+?>
+var dual_currency = {
+    primary: <?= json_encode($primary_currency_code); ?>,
+    secondary: "KHR",
+    rate: <?= json_encode($khr_rate); ?>,
+    round_to: 100,
+    symbol: "៛"
+};
 var lang = {
     unexpected_value: '<?=lang('unexpected_value');?>',
     select_above: '<?=lang('select_above');?>',
@@ -1265,18 +1299,34 @@ var lang = {
                 // Select the target node (gtotal span)
         const gtotalNode = document.querySelector('#gtotal');
 
+        function roundKHRFromBase(amountBase) {
+            if (!dual_currency || !dual_currency.rate) {
+                return 0;
+            }
+            var r = dual_currency.round_to || 1;
+            if (r <= 0) {
+                r = 1;
+            }
+            var khr = (amountBase * dual_currency.rate);
+            if (khr >= 0) {
+                return Math.ceil(khr / r) * r;
+            }
+            return -Math.ceil(Math.abs(khr) / r) * r;
+        }
+
+        function formatKHR(amountKHR) {
+            var abs = Math.abs(parseFloat(amountKHR) || 0);
+            var formatted = new Intl.NumberFormat().format(abs);
+            return (amountKHR < 0 ? '-' : '') + formatted + ' ' + (dual_currency ? dual_currency.symbol : '៛');
+        }
+
         // Create a new MutationObserver instance
         const observer2 = new MutationObserver(function() {
             // Get the new value of "gtotal" and calculate the updated value for "gtotalkhmer"
-            var gtotalValue = parseFloat(gtotalNode.textContent);
-
-            const price = gtotalValue;
-            const convertedPrice = Math.ceil((price * 4120) / 100) * 100;
-            const formattedPrice = new Intl.NumberFormat().format(convertedPrice);
-            const result = formattedPrice + ' ៛';
-
-            // Update the "gtotalkhmer" span with the new value
-            $('#gtotalkhmer').text(result);
+            var gtotalValue = formatCNum($('#gtotal').text());
+            var price = parseFloat(gtotalValue) || 0;
+            var convertedPrice = roundKHRFromBase(price);
+            $('#gtotalkhmer').text(formatKHR(convertedPrice));
         });
 
         // Configure and start the observer to monitor changes in the "gtotal" span
@@ -1561,13 +1611,51 @@ var lang = {
             $('#biller').val(sb);
         });
 
+        function getPaymentBaseAmount(lineNo) {
+            var raw = $('#amount_' + lineNo).val() ? $('#amount_' + lineNo).val() : 0;
+            var this_amount = parseFloat(formatCNum(raw)) || 0;
+            var cur = $('#pay_currency_' + lineNo).val() || (dual_currency ? dual_currency.primary : '');
+            if (cur === 'KHR' && dual_currency && dual_currency.rate) {
+                return this_amount / dual_currency.rate;
+            }
+            return this_amount;
+        }
+
+        function syncPaymentLine(lineNo) {
+            var raw = $('#amount_' + lineNo).val() ? $('#amount_' + lineNo).val() : '';
+            $('#pay_amount_val_' + lineNo).val(formatCNum(raw));
+            var cur = $('#pay_currency_' + lineNo).val() || (dual_currency ? dual_currency.primary : '');
+            $('#pay_currency_val_' + lineNo).val(cur);
+            $('#amount_val_' + lineNo).val(formatDecimal(getPaymentBaseAmount(lineNo)));
+        }
+
+        function clearPaymentLine(lineNo) {
+            $('#amount_val_' + lineNo).val('');
+            $('#pay_currency_val_' + lineNo).val(dual_currency ? dual_currency.primary : '');
+            $('#pay_amount_val_' + lineNo).val('');
+            $('#balance_amount_' + lineNo).val('');
+            $('#paid_by_val_' + lineNo).val('cash');
+            $('#cc_no_val_' + lineNo).val('');
+            $('#paying_gift_card_no_val_' + lineNo).val('');
+            $('#cc_holder_val_' + lineNo).val('');
+            $('#cheque_no_val_' + lineNo).val('');
+            $('#cc_month_val_' + lineNo).val('');
+            $('#cc_year_val_' + lineNo).val('');
+            $('#cc_type_val_' + lineNo).val('');
+            $('#cc_cvv2_val_' + lineNo).val('');
+            $('#payment_note_val_' + lineNo).val('');
+        }
+
         <?php for ($i = 1; $i <= 5; $i++) {
             ?>
         $('#paymentModal').on('change', '#amount_<?=$i?>', function (e) {
-            $('#amount_val_<?=$i?>').val($(this).val());
+            syncPaymentLine(<?=$i?>);
         });
         $('#paymentModal').on('blur', '#amount_<?=$i?>', function (e) {
-            $('#amount_val_<?=$i?>').val($(this).val());
+            syncPaymentLine(<?=$i?>);
+        });
+        $('#paymentModal').on('change', '#pay_currency_<?=$i?>', function (e) {
+            syncPaymentLine(<?=$i?>);
         });
         $('#paymentModal').on('select2-close', '#paid_by_<?=$i?>', function (e) {
             $('#paid_by_val_<?=$i?>').val($(this).val());
@@ -1629,11 +1717,13 @@ var lang = {
             round_total = roundNumber(gtotal, <?=$pos_settings->rounding?>);
             var rounding = formatDecimal(0 - (gtotal - round_total));
             $('#twt').text(formatMoney(round_total) + ' (' + formatMoney(rounding) + ')');
+            $('#twt_khr').text(formatKHR(roundKHRFromBase(round_total)));
             $('#quick-payable').text(round_total);
                 <?php
             } else {
                 ?>
             $('#twt').text(formatMoney(gtotal));
+            $('#twt_khr').text(formatKHR(roundKHRFromBase(gtotal)));
             $('#quick-payable').text(gtotal);
                 <?php
             }
@@ -1646,6 +1736,7 @@ var lang = {
             $('#submit-sale').text('<?=lang('submit');?>').attr('disabled', false);
         });
         $('#paymentModal').on('shown.bs.modal', function(e) {
+            $('#pay_currency_1').val(dual_currency ? dual_currency.primary : $('#pay_currency_1').val());
             $('#amount_1').focus().val(grand_total);
             $('#amount_1').focus().val(0);
             $('#quick-payable').click();
@@ -1721,7 +1812,7 @@ var lang = {
             if (pa <= 5) {
                 var total_added = 0;
                 for (let index = 1; index < 6; index++) {
-                    total_added += parseFloat($('#amount_'+index).val() ? $('#amount_'+index).val() : 0);
+                    total_added += getPaymentBaseAmount(index);
                 }
                 var bal = parseFloat(parseFloat(grand_total) - parseFloat(total_added));
                 if (bal > 0) {
@@ -1732,6 +1823,7 @@ var lang = {
                     $('#multi-payment').append('<button type="button" class="close close-payment" style="margin: -10px 0px 0 0;"><i class="fa fa-2x">&times;</i></button>' + update_html);
                     $('#paid_by_1, #pcc_type_1, #paid_by_' + pa + ', #pcc_type_' + pa).select2({minimumResultsForSearch: 7});
                     $('#amount_' + pa).val(bal).focus();
+                    $('#pay_currency_' + pa).val(dual_currency ? dual_currency.primary : $('#pay_currency_' + pa).val());
                     read_card();
                     pa++;
                     calculateTotals();
@@ -1749,6 +1841,11 @@ var lang = {
         });
 
         $(document).on('click', '.close-payment', function () {
+            var removedAmountId = $(this).next().find('.amount').attr('id');
+            if (removedAmountId) {
+                var removedNo = removedAmountId.substr(removedAmountId.length - 1);
+                clearPaymentLine(removedNo);
+            }
             $(this).next().remove();
             $(this).remove();
             pa--;
@@ -1764,23 +1861,27 @@ var lang = {
 
         function calculateTotals() {
             var total_paying = 0;
-            var ia = $(".amount");
-            $.each(ia, function (i) {
-                var this_amount = formatCNum($(this).val() ? $(this).val() : 0);
-                total_paying += parseFloat(this_amount);
-            });
+            for (let index = 1; index < 6; index++) {
+                if ($('#amount_' + index).length) {
+                    syncPaymentLine(index);
+                    total_paying += parseFloat($('#amount_val_' + index).val() ? $('#amount_val_' + index).val() : 0);
+                }
+            }
             $('#total_paying').text(formatMoney(total_paying));
+            $('#total_paying_khr').text(formatKHR(roundKHRFromBase(total_paying)));
             <?php if ($pos_settings->rounding) {
                 ?>
             $('#balance').text(formatMoney(total_paying - round_total));
-            $('#balance_' + pi).val(formatDecimal(total_paying - round_total));
+            $('#balance_khr').text(formatKHR(roundKHRFromBase(total_paying - round_total)));
+            $('#balance_amount_' + (pi ? pi.substr(pi.length - 1) : 1)).val(formatDecimal(total_paying - round_total));
             total_paid = total_paying;
             grand_total = round_total;
                 <?php
             } else {
                 ?>
             $('#balance').text(formatMoney(total_paying - gtotal));
-            $('#balance_' + pi).val(formatDecimal(total_paying - gtotal));
+            $('#balance_khr').text(formatKHR(roundKHRFromBase(total_paying - gtotal)));
+            $('#balance_amount_' + (pi ? pi.substr(pi.length - 1) : 1)).val(formatDecimal(total_paying - gtotal));
             total_paid = total_paying;
             grand_total = gtotal;
                 <?php
@@ -2115,7 +2216,7 @@ var lang = {
             var total_added = 0;
             for (let index = 1; index < 6; index++) {
                 if (pa_no != index) {
-                    total_added += parseFloat($('#amount_'+index).val() ? $('#amount_'+index).val() : 0);
+                    total_added += getPaymentBaseAmount(index);
                 }
             }
             var bal = parseFloat(parseFloat(grand_total) - parseFloat(total_added));

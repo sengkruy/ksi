@@ -215,11 +215,35 @@
                                                         <th style="text-align:right;border-bottom:1px solid #DDD;"><?=$this->sma->formatMoney($return_sale ? (($inv->grand_total + $inv->rounding) + $return_sale->grand_total) : ($inv->grand_total + $inv->rounding)); ?></th>
                                                     </tr>
                                                     <?php
+                                                        $primary_currency_code = $Settings->default_currency ?: 'VUSD';
+                                                        $khr_currency = $this->site->getCurrencyByCode('KHR');
+                                                        $ex_rate = $khr_currency ? (float) $khr_currency->rate : 0;
+                                                        $khr_round_to = 100;
+                                                        $usd_grand_total = $return_sale ? (($inv->grand_total + ($inv->rounding ?? 0)) + $return_sale->grand_total) : ($inv->grand_total + ($inv->rounding ?? 0));
+                                                        $khr_grand_total = $ex_rate > 0 ? ceil(($usd_grand_total * $ex_rate) / $khr_round_to) * $khr_round_to : 0;
+                                                    ?>
+                                                    <tr>
+                                                        <th style="text-align:left;border-bottom:1px solid #DDD;">KHR (1 <?=$primary_currency_code;?> = <?=$this->sma->formatNumber($ex_rate, 0);?>)</th>
+                                                        <th style="text-align:right;border-bottom:1px solid #DDD;"><?=$this->sma->formatNumber($khr_grand_total, 0);?> ៛</th>
+                                                    </tr>
+                                                    <?php
                                                 } else {
                                                     ?>
                                                     <tr>
                                                         <th style="text-align:left;border-bottom:1px solid #DDD;"><?=lang('grand_total'); ?></th>
                                                         <th style="text-align:right;border-bottom:1px solid #DDD;"><?=$this->sma->formatMoney($return_sale ? ($inv->grand_total + $return_sale->grand_total) : $inv->grand_total); ?></th>
+                                                    </tr>
+                                                    <?php
+                                                        $primary_currency_code = $Settings->default_currency ?: 'VUSD';
+                                                        $khr_currency = $this->site->getCurrencyByCode('KHR');
+                                                        $ex_rate = $khr_currency ? (float) $khr_currency->rate : 0;
+                                                        $khr_round_to = 100;
+                                                        $usd_grand_total = $return_sale ? ($inv->grand_total + $return_sale->grand_total) : $inv->grand_total;
+                                                        $khr_grand_total = $ex_rate > 0 ? ceil(($usd_grand_total * $ex_rate) / $khr_round_to) * $khr_round_to : 0;
+                                                    ?>
+                                                    <tr>
+                                                        <th style="text-align:left;border-bottom:1px solid #DDD;">KHR (1 <?=$primary_currency_code;?> = <?=$this->sma->formatNumber($ex_rate, 0);?>)</th>
+                                                        <th style="text-align:right;border-bottom:1px solid #DDD;"><?=$this->sma->formatNumber($khr_grand_total, 0);?> ៛</th>
                                                     </tr>
                                                     <?php
                                                 }

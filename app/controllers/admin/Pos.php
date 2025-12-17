@@ -948,16 +948,35 @@ class Pos extends MY_Controller
             }
 
             if (!$suspend) {
+                $khr_currency = $this->site->getCurrencyByCode('KHR');
+                $khr_rate = $khr_currency ? (float) $khr_currency->rate : 0.0;
                 $p = isset($_POST['amount']) ? sizeof($_POST['amount']) : 0;
                 $paid = 0;
                 for ($r = 0; $r < $p; $r++) {
                     if (isset($_POST['amount'][$r]) && !empty($_POST['amount'][$r]) && isset($_POST['paid_by'][$r]) && !empty($_POST['paid_by'][$r])) {
-                        $amount = $this->sma->formatDecimal($_POST['balance_amount'][$r] > 0 ? $_POST['amount'][$r] - $_POST['balance_amount'][$r] : $_POST['amount'][$r]);
+                        $pay_currency = $_POST['pay_currency'][$r] ?? null;
+                        $pay_amount_input = $_POST['pay_amount'][$r] ?? $_POST['amount'][$r];
+                        $pay_amount_input = $this->sma->formatDecimal($pay_amount_input, 4);
+
+                        // Always store sale payments in the sale currency (VUSD/base currency).
+                        // If cashier entered KHR, convert using the configured currency rate.
+                        $line_amount = $this->sma->formatDecimal($_POST['amount'][$r], 4);
+                        if ($pay_currency === 'KHR' && $khr_rate > 0) {
+                            $line_amount = $this->sma->formatDecimal(((float) $pay_amount_input) / $khr_rate, 4);
+                        }
+                        $amount = $this->sma->formatDecimal($_POST['balance_amount'][$r] > 0 ? $line_amount - $_POST['balance_amount'][$r] : $line_amount, 4);
                         if ('deposit' == $_POST['paid_by'][$r]) {
                             if (!$this->site->check_customer_deposit($customer_id, $amount)) {
                                 $this->session->set_flashdata('error', lang('amount_greater_than_deposit'));
                                 redirect($_SERVER['HTTP_REFERER']);
                             }
+                        }
+                        $payment_note = $_POST['payment_note'][$r] ?? null;
+                        if ($pay_currency === 'KHR' && $khr_rate > 0 && $pay_amount_input) {
+                            $khr_paid_display = number_format((float) $pay_amount_input, 0, '.', ',');
+                            $khr_rate_display = number_format($khr_rate, 0, '.', ',');
+                            $suffix = 'KHR: ៛' . $khr_paid_display . ' @ ' . $khr_rate_display;
+                            $payment_note = $payment_note ? rtrim($payment_note) . ' | ' . $suffix : $suffix;
                         }
                         if ('gift_card' == $_POST['paid_by'][$r]) {
                             $gc = $this->site->getGiftCardByNO($_POST['paying_gift_card_no'][$r]);
@@ -977,8 +996,8 @@ class Pos extends MY_Controller
                                 'cc_cvv2'     => $_POST['cc_cvv2'][$r],
                                 'created_by'  => $this->session->userdata('user_id'),
                                 'type'        => 'received',
-                                'note'        => $_POST['payment_note'][$r],
-                                'pos_paid'    => $_POST['amount'][$r],
+                                'note'        => $payment_note,
+                                'pos_paid'    => $line_amount,
                                 'pos_balance' => $_POST['balance_amount'][$r],
                                 'gc_balance'  => $gc_balance,
                             ];
@@ -997,8 +1016,8 @@ class Pos extends MY_Controller
                                 'cc_cvv2'     => $_POST['cc_cvv2'][$r],
                                 'created_by'  => $this->session->userdata('user_id'),
                                 'type'        => 'received',
-                                'note'        => $_POST['payment_note'][$r],
-                                'pos_paid'    => $_POST['amount'][$r],
+                                'note'        => $payment_note,
+                                'pos_paid'    => $line_amount,
                                 'pos_balance' => $_POST['balance_amount'][$r],
                             ];
                         }
